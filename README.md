@@ -1,8 +1,14 @@
+<div align="center">
+
+<img src="assets/icon.png" width="96" alt="IDM EF2 Pack" />
+
 # IDM EF2 Pack (`ef2_pack`)
 
 Import and export IDM `.ef2` batch files and `ef2://` links in [Ghost Downloader 3](https://github.com/XiaoYouChR/Ghost-Downloader-3).
 
 Requires Ghost Downloader 3 v4.7.0+ (`http_pack`).
+
+</div>
 
 ## Features
 
