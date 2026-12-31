@@ -1,0 +1,10 @@
+# 复制本文件到 XiaoYouChR/Ghost-Downloader-Market 仓库的 packs/ef2_pack.toml 后提交 PR
+repo = "Saknutella/Ghost-Downloader-ef2-Plugin"
+branch = "main"
+readme = "README.md"
+assetPattern = "ef2_pack-*.zip"
+icon = "assets/icon.png"
+
+name = "IDM EF2 导入导出"
+summary = "支持导入与导出 IDM (.ef2) 批量下载文件及 ef2:// 协议链接，完整保留 Cookie、Referer、UA 与认证标头"
+tags = ["IDM", "EF2", "批量下载", "导入导出"]

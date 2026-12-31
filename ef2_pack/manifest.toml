@@ -1,0 +1,13 @@
+[pack]
+id = "ef2_pack"
+name = "IDM EF2 导入导出"
+author = "Saknutella"
+summary = "支持导入与导出 IDM (.ef2) 批量下载文件及 ef2:// 协议链接，完整保留 Cookie、Referer、UA 与认证标头"
+entry = "pack.py"
+class = "Ef2Pack"
+version = "1.0.0"
+gdMinVersion = "4.7.0"
+dependencies = ["http_pack"]
+tags = ["IDM", "EF2", "批量下载", "导入导出"]
+homepage = "https://github.com/Saknutella/Ghost-Downloader-ef2-Plugin"
+icon = "assets/icon.png"

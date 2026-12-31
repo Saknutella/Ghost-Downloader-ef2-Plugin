@@ -1,0 +1,12 @@
+[project]
+name = "ghost-downloader-ef2-pack"
+version = "1.0.0"
+description = "IDM (.ef2) batch file & ef2:// protocol import/export FeaturePack for Ghost Downloader 3"
+readme = "README.md"
+authors = [{ name = "Saknutella" }]
+license = { text = "GPL-3.0-only" }
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
