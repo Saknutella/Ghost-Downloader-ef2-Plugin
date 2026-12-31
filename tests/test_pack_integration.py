@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import singledispatchmethod
 import importlib.util
 import sys
 import tempfile
@@ -466,6 +467,140 @@ class TestPackIntegration(unittest.TestCase):
             emptyFile.write_text("", encoding="utf-8")
             with self.assertRaises(TaskError):
                 asyncio.run(parser.parse(TaskOptions(url=emptyFile.as_uri(), outputFolder=tmpDir)))
+
+    def test_badge_label_compatible_with_singledispatch_caption_label(self) -> None:
+        """Regression test for qfluentwidgets FluentLabelBase @singledispatchmethod __init__."""
+        _, stubs = self._loadPack()
+
+        class FakeQWidget:
+            def __init__(self, parent=None):
+                self._parent = parent
+
+        class FakeFluentLabelBase(FakeQWidget):
+            @singledispatchmethod
+            def __init__(self, parent=None):
+                super().__init__(parent)
+                self._text = ""
+                self._margins = None
+                self._colors = None
+
+            @__init__.register
+            def _(self, text: str, parent=None):
+                # Mirrors qfluentwidgets/components/widgets/label.py:60
+                self.__init__(parent)
+                self.setText(text)
+
+            def setText(self, text: str) -> None:
+                self._text = text
+
+            def setContentsMargins(self, l, t, r, b) -> None:
+                self._margins = (l, t, r, b)
+
+            def setTextColor(self, light, dark) -> None:
+                self._colors = (light, dark)
+
+        uiStubs: dict[str, types.ModuleType] = {}
+
+        def makeUiMod(name: str) -> types.ModuleType:
+            mod = types.ModuleType(name)
+            uiStubs[name] = mod
+            return mod
+
+        for pkg in ("PySide6", "app.view", "app.view.components", "app.view.pages"):
+            m = makeUiMod(pkg)
+            m.__path__ = []  # type: ignore[attr-defined]
+
+        qtCore = makeUiMod("PySide6.QtCore")
+        qtCore.QT_TRANSLATE_NOOP = lambda ctx, text: text
+        qtCore.QRectF = lambda *a: a
+        qtCore.Qt = types.SimpleNamespace(AlignmentFlag=types.SimpleNamespace(), PenStyle=types.SimpleNamespace())
+        qtCore.QTimer = object
+        qtCore.Signal = lambda *a, **k: None
+
+        qtGui = makeUiMod("PySide6.QtGui")
+        qtGui.QColor = lambda *a: a
+        qtGui.QFont = types.SimpleNamespace(Weight=types.SimpleNamespace(DemiBold=600))
+        qtGui.QPainter = object
+
+        qtWidgets = makeUiMod("PySide6.QtWidgets")
+        for clsName in (
+            "QApplication", "QFileDialog", "QHBoxLayout", "QSizePolicy",
+            "QStackedWidget", "QVBoxLayout",
+        ):
+            setattr(qtWidgets, clsName, object)
+        qtWidgets.QWidget = FakeQWidget
+
+        qfw = makeUiMod("qfluentwidgets")
+        qfw.CaptionLabel = FakeFluentLabelBase
+        qfw.SimpleCardWidget = FakeQWidget
+        qfw.FluentIcon = types.SimpleNamespace(DOCUMENT="doc", SHARE="share")
+        qfw.FluentIconBase = object
+        qfw.Theme = types.SimpleNamespace(AUTO="auto", DARK="dark", LIGHT="light")
+        qfw.isDarkTheme = lambda: False
+        qfw.setFont = lambda *a, **k: None
+        for clsName in (
+            "BodyLabel", "CheckBox", "ComboBox", "IndeterminateProgressBar",
+            "InfoBar", "InfoBarIcon", "InfoBarPosition", "SegmentedWidget",
+            "PrimaryPushButton", "PushButton", "ToolTipFilter",
+        ):
+            setattr(qfw, clsName, object)
+
+        cfgMod = stubs["app.config.cfg"]
+        cfgMod.currentHeaders = lambda: {}
+        cfgMod.currentOutputFolder = lambda: Path("/tmp")
+        cfgMod.saveLastOutputFolder = lambda p: None
+
+        fmtMod = makeUiMod("app.format")
+        fmtMod.toReadableSize = lambda n: str(n)
+
+        stubs["app.i18n"].toLocalizedError = lambda e: str(e)
+        stubs["app.models.task"].toTaskError = lambda e: e
+
+        desktopMod = makeUiMod("app.platform.desktop")
+        desktopMod.revealInFolder = lambda p: None
+
+        editorsMod = makeUiMod("app.view.components.editors")
+        editorsMod.FolderPicker = object
+        editorsMod.addRecentFolder = lambda p: None
+
+        labelsMod = makeUiMod("app.view.components.labels")
+        labelsMod.ElidedLabel = object
+
+        scrollMod = makeUiMod("app.view.components.scroll_area")
+        scrollMod.ScrollArea = object
+        scrollMod.PAGE_MARGIN = 12
+
+        taskPageMod = makeUiMod("app.view.pages.task_page")
+        taskPageMod.EmptyStatusWidget = object
+
+        saved = {k: sys.modules.get(k) for k in list(uiStubs) + ["ef2_pack.page"]}
+        sys.modules.update(uiStubs)
+        try:
+            pageSpec = importlib.util.spec_from_file_location("ef2_pack.page", PACK_DIR / "page.py")
+            assert pageSpec is not None and pageSpec.loader is not None
+            pageMod = importlib.util.module_from_spec(pageSpec)
+            sys.modules["ef2_pack.page"] = pageMod
+            pageSpec.loader.exec_module(pageMod)
+
+            parentWidget = FakeQWidget()
+            badge = pageMod.BadgeLabel("Cookie", parentWidget)
+            self.assertEqual(badge._text, "Cookie")
+            self.assertIs(badge._parent, parentWidget)
+
+            bareBadge = pageMod.BadgeLabel("Referer")
+            self.assertEqual(bareBadge._text, "Referer")
+            self.assertIsNone(bareBadge._parent)
+
+            darkSvg = Path(pageMod.Ef2Page.icon.path(qfw.Theme.DARK))
+            lightSvg = Path(pageMod.Ef2Page.icon.path(qfw.Theme.LIGHT))
+            self.assertTrue(darkSvg.is_file() and darkSvg.name == "nav_dark.svg")
+            self.assertTrue(lightSvg.is_file() and lightSvg.name == "nav_light.svg")
+        finally:
+            for k in list(uiStubs) + ["ef2_pack.page"]:
+                sys.modules.pop(k, None)
+            for k, v in saved.items():
+                if v is not None:
+                    sys.modules[k] = v
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 [project]
 name = "ghost-downloader-ef2-pack"
-version = "1.0.0"
+version = "1.0.1"
 description = "IDM (.ef2) batch file & ef2:// protocol import/export FeaturePack for Ghost Downloader 3"
 readme = "README.md"
 authors = [{ name = "Saknutella" }]

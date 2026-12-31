@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QT_TRANSLATE_NOOP as N, Qt, QTimer, Signal
+from PySide6.QtCore import QT_TRANSLATE_NOOP as N, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (
     QApplication,
@@ -21,14 +22,16 @@ from qfluentwidgets import (
     CheckBox,
     ComboBox,
     FluentIcon,
+    FluentIconBase,
     IndeterminateProgressBar,
     InfoBar,
     InfoBarIcon,
     InfoBarPosition,
-    Pivot,
     PrimaryPushButton,
     PushButton,
+    SegmentedWidget,
     SimpleCardWidget,
+    Theme,
     ToolTipFilter,
     isDarkTheme,
     setFont,
@@ -42,7 +45,7 @@ from app.models.task import Task, TaskError, TaskOptions, TaskStatus, toTaskErro
 from app.platform.desktop import revealInFolder
 from app.view.components.editors import FolderPicker, addRecentFolder
 from app.view.components.labels import ElidedLabel
-from app.view.components.scroll_area import FastScrollArea, PAGE_MARGIN
+from app.view.components.scroll_area import PAGE_MARGIN, ScrollArea
 from app.view.pages.task_page import EmptyStatusWidget
 
 from .config import ef2Config
@@ -59,6 +62,41 @@ if TYPE_CHECKING:
     from .pack import Ef2Pack
 
 SECONDARY_COLORS = (QColor(96, 96, 96), QColor(206, 206, 206))
+
+_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+_NAV_SVG_DARK = _ASSETS_DIR / "nav_dark.svg"
+_NAV_SVG_LIGHT = _ASSETS_DIR / "nav_light.svg"
+
+
+@lru_cache(maxsize=16)
+def _ef2NavRenderer(svgPath: str, fillColor: str):
+    from PySide6.QtSvg import QSvgRenderer
+
+    path = Path(svgPath)
+    if not path.is_file():
+        return None
+    raw = path.read_text(encoding="utf-8")
+    if fillColor:
+        raw = raw.replace('fill="#ffffff"', f'fill="{fillColor}"').replace(
+            'fill="#000000"', f'fill="{fillColor}"'
+        )
+    return QSvgRenderer(raw.encode("utf-8"))
+
+
+class Ef2NavIcon(FluentIconBase):
+    """Theme- and accent-aware Fluent vector icon (< ↓ >) for the sidebar entry."""
+
+    def path(self, theme: Theme = Theme.AUTO) -> str:
+        dark = isDarkTheme() if theme == Theme.AUTO else theme == Theme.DARK
+        return str(_NAV_SVG_DARK if dark else _NAV_SVG_LIGHT)
+
+    def render(self, painter, rect, theme: Theme = Theme.AUTO, indexes=None, **attributes) -> None:
+        fillColor = str(attributes.get("fill") or "")
+        renderer = _ef2NavRenderer(self.path(theme), fillColor)
+        if renderer is not None:
+            renderer.render(painter, QRectF(rect))
+            return
+        super().render(painter, rect, theme, indexes, **attributes)
 
 STATUS_LABELS: dict[TaskStatus, str] = {
     TaskStatus.WAITING: "等待中",
@@ -89,8 +127,8 @@ def _resolveTaskService(pack: Ef2Pack, parent: QWidget | None):
     return None
 
 
-def _makeScrollArea(parent: QWidget) -> tuple[FastScrollArea, QWidget, QVBoxLayout]:
-    scroll = FastScrollArea(parent)
+def _makeScrollArea(parent: QWidget) -> tuple[ScrollArea, QWidget, QVBoxLayout]:
+    scroll = ScrollArea(parent)
     container = QWidget(scroll)
     scroll.setWidget(container)
     scroll.setWidgetResizable(True)
@@ -113,18 +151,20 @@ def _clearCards(layout: QVBoxLayout, cards: list[QWidget]) -> None:
 
 
 class BadgeLabel(CaptionLabel):
-    def __init__(self, text: str, parent: QWidget | None = None) -> None:
-        super().__init__(text, parent)
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        # FluentLabelBase.__init__ uses @singledispatchmethod whose (str, parent)
+        # overload calls self.__init__(parent); pass only parent to super().__init__.
+        super().__init__(parent)
+        self.setText(text)
         self.setContentsMargins(6, 2, 6, 2)
         self.setTextColor(QColor(68, 68, 68), QColor(216, 216, 216))
 
     def paintEvent(self, event) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 24) if isDarkTheme() else QColor(0, 0, 0, 15))
-        painter.drawRoundedRect(self.rect(), 4, 4)
-        painter.end()
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(255, 255, 255, 24) if isDarkTheme() else QColor(0, 0, 0, 15))
+            painter.drawRoundedRect(self.rect(), 4, 4)
         super().paintEvent(event)
 
 
@@ -403,6 +443,7 @@ class ImportTab(QWidget):
             self.emptyWidget.setText(self.tr("没有匹配的 EF2 条目"))
         else:
             self.emptyWidget.setText(self.tr("打开 .ef2 文件、拖入文件，或粘贴 .ef2 / ef2:// 文本开始导入"))
+        self.emptyWidget.adjustSize()
 
         if hasCards:
             self.countLabel.setText(self.tr("已选 {0} / 共 {1} 条").format(selectedCount, len(self._cards)))
@@ -665,7 +706,7 @@ class ExportTab(QWidget):
 
         self.scrollArea, self.scrollContainer, self.listLayout = _makeScrollArea(self)
         self.emptyWidget = EmptyStatusWidget(
-            FluentIcon.DOCUMENT,
+            FluentIcon.SHARE,
             self.tr("当前没有可导出为 EF2 的下载任务"),
             self,
         )
@@ -808,6 +849,7 @@ class ExportTab(QWidget):
             self.emptyWidget.setText(self.tr("没有匹配筛选条件的任务"))
         else:
             self.emptyWidget.setText(self.tr("当前没有可导出为 EF2 的下载任务"))
+        self.emptyWidget.adjustSize()
 
         encodingLabel = ef2Config.exportEncoding.value.upper()
         summary = self.tr("已选 {0} 个任务（共 {1} 条链接） · 编码 {2}").format(
@@ -938,7 +980,7 @@ class ExportTab(QWidget):
 
 
 class Ef2Page(PackPage, QWidget):
-    icon = FluentIcon.DOCUMENT
+    icon = Ef2NavIcon()
     title = N("PackPage", "IDM EF2")
 
     def __init__(self, pack: Ef2Pack, parent: QWidget | None = None) -> None:
@@ -947,7 +989,7 @@ class Ef2Page(PackPage, QWidget):
         self._taskService = _resolveTaskService(pack, parent)
         self._searchText = ""
 
-        self.pivot = Pivot(self)
+        self.tabBar = SegmentedWidget(self)
         self.stackedWidget = QStackedWidget(self)
         self.importTab = ImportTab(pack, self._taskService, self.stackedWidget)
         self.exportTab = ExportTab(self._taskService, self.stackedWidget)
@@ -960,20 +1002,31 @@ class Ef2Page(PackPage, QWidget):
         self.setObjectName("Ef2Page")
         self.stackedWidget.addWidget(self.importTab)
         self.stackedWidget.addWidget(self.exportTab)
-        self.pivot.addItem(routeKey="import", text=self.tr("导入 .ef2 / ef2://"))
-        self.pivot.addItem(routeKey="export", text=self.tr("导出任务为 .ef2"))
-        self.pivot.setCurrentItem("import")
+        for key, text, icon in (
+            ("import", self.tr("导入 .ef2 / ef2://"), FluentIcon.DOWNLOAD),
+            ("export", self.tr("导出任务为 .ef2"), FluentIcon.SHARE),
+        ):
+            self.tabBar.addItem(
+                key,
+                text,
+                onClick=lambda _=False, k=key: self._onTabChanged(k),
+                icon=icon,
+            )
+        # SegmentedItem defaults to vertical Fixed; align mixed CJK/ASCII heights cleanly.
+        for item in self.tabBar.items.values():
+            item.setSizePolicy(item.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Expanding)
+        self.tabBar.setCurrentItem("import")
         self.stackedWidget.setCurrentWidget(self.importTab)
 
     def _initLayout(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN)
         layout.setSpacing(12)
-        layout.addWidget(self.pivot, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self.tabBar, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.stackedWidget, 1)
 
     def _bind(self) -> None:
-        self.pivot.currentItemChanged.connect(self._onTabChanged)
+        pass
 
     def _onTabChanged(self, routeKey: str) -> None:
         if routeKey == "export":

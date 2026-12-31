@@ -30,6 +30,8 @@ class TestPackaging(unittest.TestCase):
                 self.assertIn("config.py", names)
                 self.assertIn("page.py", names)
                 self.assertIn("assets/icon.png", names)
+                self.assertIn("assets/nav_dark.svg", names)
+                self.assertIn("assets/nav_light.svg", names)
                 self.assertFalse(any("__pycache__" in n or n.endswith(".pyc") for n in names))
 
                 manifest = tomllib.loads(zf.read("manifest.toml").decode("utf-8"))
